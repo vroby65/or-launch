@@ -10,6 +10,8 @@ Run it from the directory you want to work in. The launcher shows your remaining
 
 If the account balance is unavailable, the launcher shows the remaining key limit when OpenRouter provides it. [OpenRouter balance API](https://openrouter.ai/docs/api/api-reference/credits/get-credits)
 
+`FREE` models appear first. Press `Ctrl+F` to show only those models and `Ctrl+U` to restore the full list. Paid models are sorted by the sum of input and output prices per million tokens, with variable or unknown prices at the end.
+
 ## Installation
 
 You need Python 3, `fzf` for the menus, and at least one supported client on your `PATH`. To use the desktop keyring, install `secret-tool` (the `libsecret-tools` package on Debian, Ubuntu, and Mint). Run `./or-launch` from the project directory or create a symbolic link on your `PATH`.

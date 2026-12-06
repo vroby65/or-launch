@@ -112,22 +112,24 @@ def read_models(key):
 
 
 def model_choices(models):
-    prices = {}
+    rows = []
     for model, entry in models.items():
         pricing = entry.get('pricing') or {}
-        prices[model] = (price_per_million(pricing.get('prompt')),
-                         price_per_million(pricing.get('completion')))
+        prompt = price_per_million(pricing.get('prompt'))
+        completion = price_per_million(pricing.get('completion'))
+        free = prompt == completion == 0 and all(
+            price_per_million(value) == 0 for value in pricing.values() if value is not None
+        )
+        label = f'FREE {model}' if free else model
+        total = (prompt + completion if prompt is not None and completion is not None
+                 and prompt >= 0 and completion >= 0 else Decimal('Infinity'))
+        sort_key = (not free, total, model != 'openrouter/free', model)
+        rows.append((sort_key, model, label, f'{price_label(prompt)} / {price_label(completion)}'))
 
-    def sort_key(item):
-        model, amounts = item
-        if all(price is not None and price >= 0 for price in amounts):
-            return sum(amounts), model
-        return Decimal('Infinity'), model
-
-    width = max(map(len, prices))
+    width = max(len(label) for _, _, label, _ in rows)
     return {
-        model: f'{model:<{width}}\t{price_label(prompt)} / {price_label(completion)}'
-        for model, (prompt, completion) in sorted(prices.items(), key=sort_key)
+        model: f'{label:<{width}}\t{prices}'
+        for _, model, label, prices in sorted(rows)
     }
 
 
@@ -233,7 +235,11 @@ def main():
             raise SystemExit(f'OpenRouter model unavailable for coding harnesses: {model}')
     else:
         rows = model_choices(models)
-        model_args = ['--height=75%', '--header=USD / 1M token (input / output)', '--delimiter=\t', '--nth=1']
+        model_args = [
+            '--height=75%', '--delimiter=\t', '--nth=1',
+            '--header=Ctrl-F FREE only · Ctrl-U show all\nUSD / 1M tokens (input / output)',
+            '--bind=ctrl-f:change-query(^FREE),ctrl-u:clear-query',
+        ]
         if shutil.get_terminal_size().columns < max(map(len, rows.values())) + 10:
             model_args += ['--with-nth=1', '--preview-window=down,5,wrap',
                            r"""--preview=printf '%s\n%s\n' {1} {2}"""]
