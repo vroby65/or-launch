@@ -31,7 +31,7 @@ class OpenRouterLauncherTest(unittest.TestCase):
 
     def test_shows_account_balance_or_remaining_key_budget(self):
         with patch.dict(scope, {'api_data': lambda path, key: {'total_credits': '10', 'total_usage': '3.2'}}):
-            self.assertEqual(launcher['read_balance'](KEY), 'Credito OpenRouter: $6.80 USD')
+            self.assertEqual(launcher['read_balance'](KEY), 'OpenRouter balance: $6.80 USD')
 
         def limited_key(path, key):
             if path == 'credits':
@@ -40,7 +40,7 @@ class OpenRouterLauncherTest(unittest.TestCase):
             return {'limit_remaining': '1.01'}
 
         with patch.dict(scope, {'api_data': limited_key}):
-            self.assertEqual(launcher['read_balance'](KEY), 'Limite residuo della chiave OpenRouter: $1.01 USD')
+            self.assertEqual(launcher['read_balance'](KEY), 'Remaining OpenRouter key limit: $1.01 USD')
 
     def test_requests_key_scoped_text_catalog_and_formats_prices(self):
         catalog = b'''{"data":[
@@ -59,16 +59,16 @@ class OpenRouterLauncherTest(unittest.TestCase):
         self.assertEqual(list(models), ['openrouter/free', MODEL, 'openrouter/auto'])
         self.assertIn('$2.5', models[MODEL])
         self.assertIn('$10', models[MODEL])
-        self.assertIn('variabile', models['openrouter/auto'])
+        self.assertIn('variable', models['openrouter/auto'])
 
     def test_menu_prints_balance_and_chooses_model_before_harness(self):
         output = io.StringIO()
         calls = []
 
         def select(options, prompt, *args):
-            self.assertIn('Credito di prova', output.getvalue())
+            self.assertIn('Test balance', output.getvalue())
             calls.append(prompt)
-            if prompt == 'Scegli modello OpenRouter':
+            if prompt == 'Choose an OpenRouter model':
                 self.assertIn('--preview-window=down,5,wrap', args)
                 self.assertIn('--with-nth=1', args)
                 self.assertIn('\t', options[MODEL])
@@ -77,12 +77,12 @@ class OpenRouterLauncherTest(unittest.TestCase):
         def launch(client, model, args, key):
             calls.append((client, model, args, key))
 
-        with patch.dict(scope, {'load_key': lambda: KEY, 'read_balance': lambda key: 'Credito di prova',
+        with patch.dict(scope, {'load_key': lambda: KEY, 'read_balance': lambda key: 'Test balance',
                                 'read_models': lambda key: {MODEL: {'id': MODEL}}, 'choose': select,
                                 'launch': launch}), patch('sys.argv', ['or-launch']), \
              patch('shutil.get_terminal_size', return_value=os.terminal_size((32, 30))), redirect_stdout(output):
             launcher['main']()
-        self.assertEqual(calls, ['Scegli modello OpenRouter', 'Scegli harness', ('claude', {'id': MODEL}, [], KEY)])
+        self.assertEqual(calls, ['Choose an OpenRouter model', 'Choose a harness', ('claude', {'id': MODEL}, [], KEY)])
 
     def test_each_client_receives_exact_model_and_key_in_environment(self):
         starts = {

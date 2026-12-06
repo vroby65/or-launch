@@ -1,16 +1,16 @@
-# Manutenzione di or-launch
+# Maintaining or-launch
 
-`or-launch` è il launcher Python per Linux. Legge il credito e il catalogo OpenRouter, presenta due menu `fzf` in ordine modello e harness e avvia Claude Code, Codex, Pi o OpenCode nella directory corrente. Il README documenta uso e dipendenze.
+`or-launch` is the Linux Python launcher. It reads the OpenRouter balance and catalog, presents `fzf` menus for the model and then the harness, and starts Claude Code, Codex, Pi, or OpenCode in the current directory. The root README documents usage and dependencies.
 
-- Cerca `OPENROUTER_API_KEY` prima delle voci Secret Service `openrouter-codex` e `openrouter`. Le nuove chiavi vanno nella prima voce. Passa le credenziali tramite l’ambiente dei client ed evita di scriverle su file, negli argomenti o nei log.
-- Mostra il saldo del conto, con ripiego sul limite residuo della chiave. Usa il catalogo abilitato per la chiave e mostra modelli testuali con supporto ai tool e router OpenRouter. Le tariffe del menu sono per milione di token.
-- Conserva l’ID completo del modello quando lo passi al client. Per Codex, genera il catalogo dal modello scelto e dal catalogo integrato. Il file temporaneo deve esistere per tutta la sessione e va eliminato all’uscita.
+- Check `OPENROUTER_API_KEY` before the `openrouter-codex` and `openrouter` Secret Service entries. Store new keys in the first entry. Pass credentials to clients in the environment and keep them out of files, arguments, and logs.
+- Show the account balance and fall back to the remaining key limit. Use the catalog available to the key and show text models with tool support and OpenRouter routers. The menu shows prices per million tokens.
+- Pass the full model ID to the client. For Codex, build the catalog from the selected model and the bundled catalog. Keep the temporary file for the duration of the session and delete it on exit.
 
-Verifiche dalla directory del progetto.
+Run these checks from the project directory.
 
 ```bash
 python3 -B -m unittest discover -s tests -v
 ./or-launch --help
 ```
 
-In un terminale con `fzf`, esegui `./or-launch` e verifica il saldo, la ricerca per ID, le tariffe, la scelta dell’harness e l’annullamento con Esc. Controlla che l’harness riceva il modello scelto e mantenga la directory corrente. Aggiorna questa guida e il README se cambiano configurazione, flusso o comandi di verifica.
+Run `./or-launch` in a terminal with `fzf` and verify the balance, model ID search, prices, harness selection, and cancellation with Esc. Check that the harness receives the selected model and starts in the current directory. Update this guide and the README when configuration, workflow, or verification commands change.

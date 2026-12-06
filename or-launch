@@ -24,7 +24,7 @@ def load_key():
     if key := os.environ.get(KEY_ENV):
         return key
     if not shutil.which('secret-tool'):
-        raise SystemExit(f'Imposta {KEY_ENV} oppure installa secret-tool (libsecret-tools).')
+        raise SystemExit(f'Set {KEY_ENV} or install secret-tool (libsecret-tools).')
 
     for application in KEYRING_APPS:
         lookup = subprocess.run(
@@ -34,18 +34,18 @@ def load_key():
         if lookup.returncode == 0 and lookup.stdout.strip():
             return lookup.stdout.strip()
     if not sys.stdin.isatty():
-        raise SystemExit(f'Chiave OpenRouter assente. Imposta {KEY_ENV} o avvia or-launch in un terminale.')
+        raise SystemExit(f'Missing OpenRouter API key. Set {KEY_ENV} or run or-launch in a terminal.')
 
-    key = getpass.getpass('Chiave API OpenRouter: ').strip()
+    key = getpass.getpass('OpenRouter API key: ').strip()
     if not key:
-        raise SystemExit('La chiave API è vuota.')
+        raise SystemExit('The API key is empty.')
     store = subprocess.run(
         ['secret-tool', 'store', '--label=OpenRouter API key (Codex)',
          'application', KEYRING_APPS[0], 'account', 'default'],
         input=key, text=True,
     )
     if store.returncode:
-        raise SystemExit('Impossibile salvare la chiave nel portachiavi.')
+        raise SystemExit('Could not save the API key to the keyring.')
     return key
 
 
@@ -60,15 +60,15 @@ def read_balance(key):
     try:
         data = api_data('credits', key)
         amount = Decimal(data['total_credits']) - Decimal(data['total_usage'])
-        label = 'Credito OpenRouter'
+        label = 'OpenRouter balance'
     except (OSError, ValueError, KeyError, TypeError, InvalidOperation):
         try:
             amount = Decimal(api_data('key', key)['limit_remaining'])
-            label = 'Limite residuo della chiave OpenRouter'
+            label = 'Remaining OpenRouter key limit'
         except (OSError, ValueError, KeyError, TypeError, InvalidOperation):
-            return 'Credito OpenRouter: non disponibile'
+            return 'OpenRouter balance: unavailable'
     if not amount.is_finite():
-        return 'Credito OpenRouter: non disponibile'
+        return 'OpenRouter balance: unavailable'
     whole, fraction = f'{amount:,.4f}'.split('.')
     return f'{label}: ${whole}.{fraction[:2]}{fraction[2:].rstrip("0")} USD'
 
@@ -83,9 +83,9 @@ def price_per_million(value):
 
 def price_label(price):
     if price is None:
-        return 'n/d'
+        return 'n/a'
     if price < 0:
-        return 'variabile'
+        return 'variable'
     return f'${price.normalize():f}'
 
 
@@ -93,11 +93,11 @@ def read_models(key):
     try:
         catalog = api_data('models/user?output_modalities=text', key)
     except HTTPError as error:
-        raise SystemExit(f'Impossibile leggere il catalogo OpenRouter (HTTP {error.code}).') from None
+        raise SystemExit(f'Could not load the OpenRouter catalog (HTTP {error.code}).') from None
     except (OSError, ValueError, KeyError, TypeError):
-        raise SystemExit('Impossibile leggere il catalogo OpenRouter.') from None
+        raise SystemExit('Could not load the OpenRouter catalog.') from None
     if not isinstance(catalog, list):
-        raise SystemExit('OpenRouter ha restituito un catalogo non valido.')
+        raise SystemExit('OpenRouter returned an invalid catalog.')
 
     models = {}
     for entry in catalog:
@@ -107,7 +107,7 @@ def read_models(key):
         if model.startswith('openrouter/') or 'tools' in (entry.get('supported_parameters') or []):
             models[model] = entry
     if not models:
-        raise SystemExit('Nessun modello con supporto ai tool disponibile su OpenRouter.')
+        raise SystemExit('No OpenRouter models with tool support are available.')
     return models
 
 
@@ -133,7 +133,7 @@ def model_choices(models):
 
 def choose(options, prompt, *fzf_args):
     if not sys.stdin.isatty() or not shutil.which('fzf'):
-        raise SystemExit('Per il menu servono un terminale e fzf. In alternativa indica --model e un harness.')
+        raise SystemExit('The menu requires a terminal and fzf. You can also specify --model and a harness.')
     env = os.environ.copy()
     env.pop('FZF_DEFAULT_OPTS', None)
     env.pop('FZF_DEFAULT_OPTS_FILE', None)
@@ -152,7 +152,7 @@ def run_codex(model, extra_args, env):
         bundled = subprocess.check_output(['codex', 'debug', 'models', '--bundled'], text=True)
         template = json.loads(bundled)['models'][0]
     except (subprocess.CalledProcessError, ValueError, KeyError, IndexError, TypeError):
-        raise SystemExit('Impossibile leggere il catalogo integrato di Codex.') from None
+        raise SystemExit('Could not load the bundled Codex model catalog.') from None
 
     slug = model['id']
     parameters = model.get('supported_parameters') or []
@@ -192,7 +192,7 @@ def launch(client, model, extra_args, key):
         try:
             raise SystemExit(run_codex(model, extra_args, env))
         except FileNotFoundError:
-            raise SystemExit('Comando codex assente dal PATH.') from None
+            raise SystemExit('Command codex was not found on PATH.') from None
 
     if client == 'claude':
         env.update(
@@ -213,14 +213,14 @@ def launch(client, model, extra_args, key):
     try:
         os.execvpe(args[0], args + extra_args, env)
     except FileNotFoundError:
-        raise SystemExit(f'Comando {args[0]} assente dal PATH.') from None
+        raise SystemExit(f'Command {args[0]} was not found on PATH.') from None
 
 
 def main():
-    parser = argparse.ArgumentParser(description='Mostra il credito OpenRouter e avvia un harness.')
-    parser.add_argument('--model', help='ID OpenRouter per saltare la scelta del modello.')
-    parser.add_argument('client', nargs='?', choices=CLIENTS, help='Avvia direttamente il client indicato.')
-    parser.add_argument('args', nargs=argparse.REMAINDER, help='Argomenti da passare al client.')
+    parser = argparse.ArgumentParser(description='Show your OpenRouter balance and launch a coding harness.')
+    parser.add_argument('--model', help='OpenRouter model ID. Skips the model menu.')
+    parser.add_argument('client', nargs='?', choices=CLIENTS, help='Launch the specified client directly.')
+    parser.add_argument('args', nargs=argparse.REMAINDER, help='Arguments to pass to the client.')
     options = parser.parse_args()
     key = load_key()
     out = sys.stderr if options.model and options.client else sys.stdout
@@ -230,19 +230,19 @@ def main():
     if options.model:
         model = options.model
         if model not in models:
-            raise SystemExit(f'Modello OpenRouter non disponibile per gli harness: {model}')
+            raise SystemExit(f'OpenRouter model unavailable for coding harnesses: {model}')
     else:
         rows = model_choices(models)
         model_args = ['--height=75%', '--header=USD / 1M token (input / output)', '--delimiter=\t', '--nth=1']
         if shutil.get_terminal_size().columns < max(map(len, rows.values())) + 10:
             model_args += ['--with-nth=1', '--preview-window=down,5,wrap',
                            r"""--preview=printf '%s\n%s\n' {1} {2}"""]
-        model = choose(rows, 'Scegli modello OpenRouter', *model_args)
+        model = choose(rows, 'Choose an OpenRouter model', *model_args)
     client = options.client
     if not client:
-        print(f'Modello: {model}', flush=True)
-        client = choose(CLIENTS, 'Scegli harness', '--height=9', '--no-info', '--disabled',
-                        '--header=↑/↓ Seleziona · Invio Avvia · Esc Esci')
+        print(f'Model: {model}', flush=True)
+        client = choose(CLIENTS, 'Choose a harness', '--height=9', '--no-info', '--disabled',
+                        '--header=↑/↓ Select · Enter Launch · Esc Exit')
     launch(client, models[model], options.args, key)
 
 

@@ -1,37 +1,37 @@
 # or-launch
 
-Launcher da terminale per usare OpenRouter con Claude Code, Codex, Pi o OpenCode.
+A terminal launcher for using OpenRouter with Claude Code, Codex, Pi, or OpenCode.
 
 ```bash
 or-launch
 ```
 
-Avvialo dalla directory su cui vuoi lavorare. Il launcher mostra il credito residuo in USD e apre il catalogo dei modelli disponibili per la tua chiave. Puoi cercare per ID e confrontare i prezzi di input e output per milione di token. Nei terminali stretti i prezzi appaiono sotto l’elenco, per il modello evidenziato. Il catalogo mostra i modelli testuali con supporto ai tool e i router OpenRouter. Premi Invio per confermare il modello e poi scegli l’harness. Esc annulla la selezione.
+Run it from the directory you want to work in. The launcher shows your remaining credit in USD and opens the model catalog available to your API key. Search by model ID and compare input and output prices per million tokens. In narrow terminals, the prices for the highlighted model appear below the list. The catalog includes text models with tool support and OpenRouter routers. Press Enter to select a model, then choose a harness. Press Esc to cancel.
 
-Se il saldo del conto non è disponibile, il launcher mostra il limite residuo della chiave quando OpenRouter lo fornisce. [API del saldo OpenRouter](https://openrouter.ai/docs/api/api-reference/credits/get-credits)
+If the account balance is unavailable, the launcher shows the remaining key limit when OpenRouter provides it. [OpenRouter balance API](https://openrouter.ai/docs/api/api-reference/credits/get-credits)
 
-## Installazione
+## Installation
 
-Servono Python 3, `fzf` per i menu e almeno uno dei client supportati nel `PATH`. Per usare il portachiavi serve `secret-tool` (pacchetto `libsecret-tools` su Debian, Ubuntu e Mint). Puoi eseguire `./or-launch` o creare un collegamento nel `PATH` dalla directory del progetto.
+You need Python 3, `fzf` for the menus, and at least one supported client on your `PATH`. To use the desktop keyring, install `secret-tool` (the `libsecret-tools` package on Debian, Ubuntu, and Mint). Run `./or-launch` from the project directory or create a symbolic link on your `PATH`.
 
 ```bash
-git clone --branch it https://github.com/vroby65/or-launch.git
+git clone https://github.com/vroby65/or-launch.git
 cd or-launch
 mkdir -p "$HOME/.local/bin"
 ln -s "$PWD/or-launch" "$HOME/.local/bin/or-launch"
 ```
 
-Il launcher cerca `OPENROUTER_API_KEY`, poi le voci `application=openrouter-codex` e `application=openrouter`, entrambe con `account=default`. Se serve una nuova chiave, la chiede senza visualizzarla e la salva nella voce condivisa con `or-codex`.
+The launcher first checks `OPENROUTER_API_KEY`, then the keyring entries `application=openrouter-codex` and `application=openrouter`, both with `account=default`. If a new key is needed, the launcher prompts for it without echoing it and saves it to the entry shared with `or-codex`.
 
-## Avvio diretto
+## Direct launch
 
-Indica il modello e il client per saltare i menu. Gli argomenti dopo `--` vanno al client.
+Specify the model and client to skip the menus. The launcher passes arguments after `--` to the client.
 
 ```bash
 or-launch --model openai/gpt-oss-20b pi
-or-launch --model openai/gpt-oss-20b opencode -- run 'Rispondi con OK'
+or-launch --model openai/gpt-oss-20b opencode -- run 'Reply with OK'
 ```
 
-La compatibilità con i modelli dipende anche dall’harness. Claude Code è ottimizzato per i modelli Anthropic. [Integrazione Claude Code di OpenRouter](https://openrouter.ai/docs/guides/coding-agents/claude-code-integration)
+Model compatibility depends on the harness. Claude Code is optimized for Anthropic models. [OpenRouter integration with Claude Code](https://openrouter.ai/docs/guides/coding-agents/claude-code-integration)
 
-[Versione inglese](https://github.com/vroby65/or-launch/tree/main)
+[Italian version](https://github.com/vroby65/or-launch/tree/it)

@@ -1,3 +1,3 @@
-# Istruzioni per gli agenti
+# Agent instructions
 
-Leggi [agent/README.md](agent/README.md) per il flusso di avvio e le verifiche di `or-launch`.
+Read [agent/README.md](agent/README.md) for the launcher workflow and verification commands.
