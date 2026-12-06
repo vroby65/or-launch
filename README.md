@@ -10,6 +10,8 @@ Avvialo dalla directory su cui vuoi lavorare. Il launcher mostra il credito resi
 
 Se il saldo del conto non è disponibile, il launcher mostra il limite residuo della chiave quando OpenRouter lo fornisce. [API del saldo OpenRouter](https://openrouter.ai/docs/api/api-reference/credits/get-credits)
 
+I modelli `FREE` sono in cima. Premi `Ctrl+F` per vedere solo quelli e `Ctrl+U` per tornare alla lista completa. I modelli a pagamento sono ordinati per somma dei prezzi di input e output per milione di token, con le tariffe variabili o sconosciute in fondo.
+
 ## Installazione
 
 Servono Python 3, `fzf` per i menu e almeno uno dei client supportati nel `PATH`. Per usare il portachiavi serve `secret-tool` (pacchetto `libsecret-tools` su Debian, Ubuntu e Mint). Puoi eseguire `./or-launch` o creare un collegamento nel `PATH` dalla directory del progetto.

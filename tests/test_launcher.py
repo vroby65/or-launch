@@ -48,6 +48,14 @@ class OpenRouterLauncherTest(unittest.TestCase):
             {"id":"anthropic/claude-test","supported_parameters":["tools"],
              "pricing":{"prompt":"0.0000025","completion":"0.00001"}},
             {"id":"anthropic/claude-test:batch","supported_parameters":["tools"]},
+            {"id":"aaa/zero-price","supported_parameters":["tools"],
+             "pricing":{"prompt":"0","completion":"0"}},
+            {"id":"other/request-fee","supported_parameters":["tools"],
+             "pricing":{"prompt":"0","completion":"0","request":"0.001"}},
+            {"id":"other/cheap-input","supported_parameters":["tools"],
+             "pricing":{"prompt":"0.000001","completion":"0.000020"}},
+            {"id":"other/cheap-total","supported_parameters":["tools"],
+             "pricing":{"prompt":"0.000003","completion":"0.000001"}},
             {"id":"openrouter/free","pricing":{"prompt":"0","completion":"0"}},
             {"id":"openrouter/auto","pricing":{"prompt":"-1","completion":"-1"}}
         ]}'''
@@ -56,7 +64,12 @@ class OpenRouterLauncherTest(unittest.TestCase):
         req = urlopen.call_args.args[0]
         self.assertEqual(req.full_url, 'https://openrouter.ai/api/v1/models/user?output_modalities=text')
         self.assertEqual(req.unredirected_hdrs['Authorization'], f'Bearer {KEY}')
-        self.assertEqual(list(models), ['openrouter/free', MODEL, 'openrouter/auto'])
+        self.assertEqual(list(models), ['openrouter/free', 'aaa/zero-price', 'other/request-fee',
+                                        'other/cheap-total', MODEL, 'other/cheap-input', 'openrouter/auto'])
+        self.assertTrue(models['openrouter/free'].startswith('FREE '))
+        self.assertTrue(models['aaa/zero-price'].startswith('FREE '))
+        self.assertFalse(models['other/request-fee'].startswith('FREE '))
+        self.assertFalse(models[MODEL].startswith('FREE '))
         self.assertIn('$2.5', models[MODEL])
         self.assertIn('$10', models[MODEL])
         self.assertIn('variabile', models['openrouter/auto'])
@@ -71,6 +84,7 @@ class OpenRouterLauncherTest(unittest.TestCase):
             if prompt == 'Scegli modello OpenRouter':
                 self.assertIn('--preview-window=down,5,wrap', args)
                 self.assertIn('--with-nth=1', args)
+                self.assertIn('--bind=ctrl-f:change-query(^FREE),ctrl-u:clear-query', args)
                 self.assertIn('\t', options[MODEL])
             return next(iter(options))
 
