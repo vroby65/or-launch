@@ -1,0 +1,254 @@
+#!/usr/bin/env python3
+import argparse
+import getpass
+import json
+import os
+import shutil
+import subprocess
+import sys
+import urllib.request
+from decimal import Decimal, InvalidOperation
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from urllib.error import HTTPError
+
+
+CLIENTS = {'claude': 'Claude Code', 'codex': 'Codex', 'pi': 'Pi', 'opencode': 'OpenCode'}
+API_ROOT = 'https://openrouter.ai/api'
+API_URL = f'{API_ROOT}/v1'
+KEY_ENV = 'OPENROUTER_API_KEY'
+KEYRING_APPS = ('openrouter-codex', 'openrouter')
+
+
+def load_key():
+    if key := os.environ.get(KEY_ENV):
+        return key
+    if not shutil.which('secret-tool'):
+        raise SystemExit(f'Imposta {KEY_ENV} oppure installa secret-tool (libsecret-tools).')
+
+    for application in KEYRING_APPS:
+        lookup = subprocess.run(
+            ['secret-tool', 'lookup', 'application', application, 'account', 'default'],
+            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True,
+        )
+        if lookup.returncode == 0 and lookup.stdout.strip():
+            return lookup.stdout.strip()
+    if not sys.stdin.isatty():
+        raise SystemExit(f'Chiave OpenRouter assente. Imposta {KEY_ENV} o avvia or-launch in un terminale.')
+
+    key = getpass.getpass('Chiave API OpenRouter: ').strip()
+    if not key:
+        raise SystemExit('La chiave API è vuota.')
+    store = subprocess.run(
+        ['secret-tool', 'store', '--label=OpenRouter API key (Codex)',
+         'application', KEYRING_APPS[0], 'account', 'default'],
+        input=key, text=True,
+    )
+    if store.returncode:
+        raise SystemExit('Impossibile salvare la chiave nel portachiavi.')
+    return key
+
+
+def api_data(path, key):
+    request = urllib.request.Request(f'{API_URL}/{path}')
+    request.add_unredirected_header('Authorization', f'Bearer {key}')
+    with urllib.request.urlopen(request, timeout=8) as response:
+        return json.load(response, parse_float=Decimal)['data']
+
+
+def read_balance(key):
+    try:
+        data = api_data('credits', key)
+        amount = Decimal(data['total_credits']) - Decimal(data['total_usage'])
+        label = 'Credito OpenRouter'
+    except (OSError, ValueError, KeyError, TypeError, InvalidOperation):
+        try:
+            amount = Decimal(api_data('key', key)['limit_remaining'])
+            label = 'Limite residuo della chiave OpenRouter'
+        except (OSError, ValueError, KeyError, TypeError, InvalidOperation):
+            return 'Credito OpenRouter: non disponibile'
+    if not amount.is_finite():
+        return 'Credito OpenRouter: non disponibile'
+    whole, fraction = f'{amount:,.4f}'.split('.')
+    return f'{label}: ${whole}.{fraction[:2]}{fraction[2:].rstrip("0")} USD'
+
+
+def price_per_million(value):
+    try:
+        price = Decimal(value) * 1_000_000
+    except (InvalidOperation, TypeError, ValueError):
+        return None
+    return price if price.is_finite() else None
+
+
+def price_label(price):
+    if price is None:
+        return 'n/d'
+    if price < 0:
+        return 'variabile'
+    return f'${price.normalize():f}'
+
+
+def read_models(key):
+    try:
+        catalog = api_data('models/user?output_modalities=text', key)
+    except HTTPError as error:
+        raise SystemExit(f'Impossibile leggere il catalogo OpenRouter (HTTP {error.code}).') from None
+    except (OSError, ValueError, KeyError, TypeError):
+        raise SystemExit('Impossibile leggere il catalogo OpenRouter.') from None
+    if not isinstance(catalog, list):
+        raise SystemExit('OpenRouter ha restituito un catalogo non valido.')
+
+    models = {}
+    for entry in catalog:
+        model = entry['id']
+        if model.endswith(':batch'):
+            continue
+        if model.startswith('openrouter/') or 'tools' in (entry.get('supported_parameters') or []):
+            models[model] = entry
+    if not models:
+        raise SystemExit('Nessun modello con supporto ai tool disponibile su OpenRouter.')
+    return models
+
+
+def model_choices(models):
+    prices = {}
+    for model, entry in models.items():
+        pricing = entry.get('pricing') or {}
+        prices[model] = (price_per_million(pricing.get('prompt')),
+                         price_per_million(pricing.get('completion')))
+
+    def sort_key(item):
+        model, amounts = item
+        if all(price is not None and price >= 0 for price in amounts):
+            return sum(amounts), model
+        return Decimal('Infinity'), model
+
+    width = max(map(len, prices))
+    return {
+        model: f'{model:<{width}}\t{price_label(prompt)} / {price_label(completion)}'
+        for model, (prompt, completion) in sorted(prices.items(), key=sort_key)
+    }
+
+
+def choose(options, prompt, *fzf_args):
+    if not sys.stdin.isatty() or not shutil.which('fzf'):
+        raise SystemExit('Per il menu servono un terminale e fzf. In alternativa indica --model e un harness.')
+    env = os.environ.copy()
+    env.pop('FZF_DEFAULT_OPTS', None)
+    env.pop('FZF_DEFAULT_OPTS_FILE', None)
+    selected = subprocess.run(
+        ['fzf', '--layout=reverse', '--border', '--no-sort', '--cycle', f'--prompt={prompt} > ', *fzf_args],
+        input='\n'.join(options.values()) + '\n', stdout=subprocess.PIPE, text=True, env=env,
+    )
+    if selected.returncode:
+        raise SystemExit(130 if selected.returncode in (1, 130) else selected.returncode)
+    row = selected.stdout.rstrip('\n')
+    return next(value for value, label in options.items() if label == row)
+
+
+def run_codex(model, extra_args, env):
+    try:
+        bundled = subprocess.check_output(['codex', 'debug', 'models', '--bundled'], text=True)
+        template = json.loads(bundled)['models'][0]
+    except (subprocess.CalledProcessError, ValueError, KeyError, IndexError, TypeError):
+        raise SystemExit('Impossibile leggere il catalogo integrato di Codex.') from None
+
+    slug = model['id']
+    parameters = model.get('supported_parameters') or []
+    reasoning = model.get('reasoning') or {}
+    supported = reasoning.get('supported_efforts') or []
+    efforts = [level for level in ('minimal', 'low', 'medium', 'high', 'xhigh', 'max')
+               if level in supported]
+    default = reasoning.get('default_effort')
+    context = model.get('context_length') or template['context_window']
+    modalities = (model.get('architecture') or {}).get('input_modalities') or []
+    entry = dict(
+        template, slug=slug, display_name=model.get('name') or slug,
+        description=model.get('description') or 'OpenRouter model',
+        context_window=context, max_context_window=context, upgrade=None,
+        input_modalities=[mode for mode in ('text', 'image') if mode in modalities] or ['text'],
+        supported_reasoning_levels=[{'effort': level, 'description': level} for level in efforts],
+        default_reasoning_level=default if default in efforts else next(iter(efforts), None),
+        support_verbosity='verbosity' in parameters,
+        default_reasoning_summary='auto' if 'include_reasoning' in parameters else 'none',
+        additional_speed_tiers=[], service_tiers=[],
+    )
+    auth = """auth={command="sh", args=["-c", 'printf "%s" "$OPENROUTER_API_KEY"']}"""
+    provider = f'model_providers.or-launch={{name="OpenRouter",base_url="{API_URL}",wire_api="responses",{auth}}}'
+    with TemporaryDirectory(prefix='or-launch-codex-') as directory:
+        catalog = Path(directory) / 'models.json'
+        catalog.write_text(json.dumps({'models': [entry]}), encoding='utf-8')
+        args = ['codex', '-m', slug, '-c', 'model_provider="or-launch"', '-c', provider,
+                '-c', f'model_catalog_json={json.dumps(str(catalog))}']
+        return subprocess.call(args + extra_args, env=env)
+
+
+def launch(client, model, extra_args, key):
+    env = os.environ.copy()
+    env[KEY_ENV] = key
+    slug = model['id']
+    if client == 'codex':
+        try:
+            raise SystemExit(run_codex(model, extra_args, env))
+        except FileNotFoundError:
+            raise SystemExit('Comando codex assente dal PATH.') from None
+
+    if client == 'claude':
+        env.update(
+            ANTHROPIC_BASE_URL=API_ROOT,
+            ANTHROPIC_AUTH_TOKEN=key,
+            ANTHROPIC_API_KEY='',
+            ANTHROPIC_MODEL=slug,
+            ANTHROPIC_DEFAULT_OPUS_MODEL=slug,
+            ANTHROPIC_DEFAULT_SONNET_MODEL=slug,
+            ANTHROPIC_DEFAULT_HAIKU_MODEL=slug,
+            CLAUDE_CODE_SUBAGENT_MODEL=slug,
+        )
+        args = ['claude', '--model', slug]
+    elif client == 'pi':
+        args = ['pi', '--provider', 'openrouter', '--model', slug]
+    else:
+        args = ['opencode', '--model', f'openrouter/{slug}']
+    try:
+        os.execvpe(args[0], args + extra_args, env)
+    except FileNotFoundError:
+        raise SystemExit(f'Comando {args[0]} assente dal PATH.') from None
+
+
+def main():
+    parser = argparse.ArgumentParser(description='Mostra il credito OpenRouter e avvia un harness.')
+    parser.add_argument('--model', help='ID OpenRouter per saltare la scelta del modello.')
+    parser.add_argument('client', nargs='?', choices=CLIENTS, help='Avvia direttamente il client indicato.')
+    parser.add_argument('args', nargs=argparse.REMAINDER, help='Argomenti da passare al client.')
+    options = parser.parse_args()
+    key = load_key()
+    out = sys.stderr if options.model and options.client else sys.stdout
+    print(read_balance(key), file=out, flush=True)
+
+    models = read_models(key)
+    if options.model:
+        model = options.model
+        if model not in models:
+            raise SystemExit(f'Modello OpenRouter non disponibile per gli harness: {model}')
+    else:
+        rows = model_choices(models)
+        model_args = ['--height=75%', '--header=USD / 1M token (input / output)', '--delimiter=\t', '--nth=1']
+        if shutil.get_terminal_size().columns < max(map(len, rows.values())) + 10:
+            model_args += ['--with-nth=1', '--preview-window=down,5,wrap',
+                           r"""--preview=printf '%s\n%s\n' {1} {2}"""]
+        model = choose(rows, 'Scegli modello OpenRouter', *model_args)
+    client = options.client
+    if not client:
+        print(f'Modello: {model}', flush=True)
+        client = choose(CLIENTS, 'Scegli harness', '--height=9', '--no-info', '--disabled',
+                        '--header=↑/↓ Seleziona · Invio Avvia · Esc Esci')
+    launch(client, models[model], options.args, key)
+
+
+if __name__ == '__main__':
+    try:
+        main()
+    except (KeyboardInterrupt, EOFError):
+        print(file=sys.stderr)
+        sys.exit(130)
